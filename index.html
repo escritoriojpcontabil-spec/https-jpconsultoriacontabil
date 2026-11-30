@@ -10967,7 +10967,7 @@
   }
 
   // Histórico Contábil ÚNICO: um só catálogo padrão, valendo para todas as empresas (clientId '*').
-  const APP_VERSAO = 'v205 — 25/11/2026';
+  const APP_VERSAO = 'v206 — 30/11/2026';
   const HIST_PADRAO_CLI = '*';
   function historicosPadrao(){ return state.historicos.filter(h=>h.clientId===HIST_PADRAO_CLI).sort((a,b)=>String(a.codigo||'').localeCompare(String(b.codigo||''), undefined, {numeric:true})); }
   let _histMigrando = false;
@@ -20973,6 +20973,54 @@
       const a = el.getAttribute('data-ano');
       state.nfAno = (state.nfAno===a) ? '' : a; state.nfMeses = []; state.nfSel = []; updateNfResults();
     }; });
+    const selAno = document.getElementById('nfFatAno');
+    if(selAno) selAno.onchange = ()=>{ state.nfFatAno = selAno.value; updateNfResults(); };
+    const somaFat = ()=>{
+      let v=0, t=0; document.querySelectorAll('.nf-fat-v').forEach(i=>{ v += parseFloat(i.value)||0; }); document.querySelectorAll('.nf-fat-s').forEach(i=>{ t += parseFloat(i.value)||0; });
+      const fv = document.getElementById('nfFatFootV'), fs = document.getElementById('nfFatFootS'); if(fv) fv.textContent = fmtBRL(v); if(fs) fs.textContent = fmtBRL(t);
+    };
+    document.querySelectorAll('.nf-fat-v, .nf-fat-s').forEach(i=>{ i.oninput = somaFat; });
+    const bFat = document.getElementById('nfFatSalvarBtn');
+    if(bFat) bFat.onclick = async ()=>{
+      const cid = deptOneSelectedClient(); const cl = cid && state.clients.find(c=>c.id===cid); if(!cl) return;
+      const ano = (document.getElementById('nfFatAno')||{}).value; if(!ano) return;
+      const linhas = ['01','02','03','04','05','06','07','08','09','10','11','12'].map(mm=>{
+        const comp = ano+'-'+mm, ex = (state.faturamentosManuais||[]).find(x=>x.id===cid+'_'+comp);
+        return { competencia:comp,
+          vendas: parseFloat((document.querySelector('.nf-fat-v[data-mm="'+mm+'"]')||{}).value)||0,
+          servicos: parseFloat((document.querySelector('.nf-fat-s[data-mm="'+mm+'"]')||{}).value)||0,
+          observacao: ex ? (ex.observacao||'') : '' };
+      });
+      bFat.disabled = true; bFat.textContent = 'Salvando…';
+      const r = await salvarFaturamentosManuaisAno(cid, linhas);
+      if(r){
+        try{ await fiscalSincronizar(nfMesesApuracao(cl).map(c=>({clientId:cid, comp:c}))); }catch(e){ console.error(e); }
+        state.nfFatAno = ano; updateNfResults();
+        const m = document.getElementById('nfFatMsg'); if(m) m.textContent = 'Salvo: ' + (r.salvos||0) + ' mês(es) gravado(s)' + (r.removidos?', '+r.removidos+' removido(s)':'') + '. DAS recalculado com o novo RBT12.';
+      } else { bFat.disabled = false; bFat.textContent = 'Salvar faturamento de ' + ano + ' e recalcular DAS'; }
+    };
+    const bSeg = document.getElementById('nfSegReconhecerBtn');
+    if(bSeg) bSeg.onclick = async ()=>{
+      const cid = deptOneSelectedClient(); if(!cid) return;
+      const msg = document.getElementById('nfSegMsg'); bSeg.disabled = true;
+      if(msg){ msg.className = 'lookup-msg'; msg.style.display='block'; msg.textContent = 'Lendo os XMLs das notas de saída…'; }
+      try{
+        const r = await nfReconhecerSegregacao(cid);
+        updateNfResults();
+        const m2 = document.getElementById('nfSegMsg');
+        if(m2){ m2.className = 'lookup-msg success'; m2.style.display='block';
+          m2.textContent = r.comXml + ' nota(s) de saída com XML lida(s): ' + r.lidas + ' nova(s) incorporada(s) à segregação (' + r.itens + ' linha(s) de produto)' + (r.jaLidas ? ', ' + r.jaLidas + ' já estavam' : '') + (r.semXml ? '. ' + r.semXml + ' nota(s) sem XML guardado (cadastradas manualmente) não puderam ser segregadas' : '') + '. DAS recalculado.'; }
+      }catch(e){ console.error(e); const m2 = document.getElementById('nfSegMsg'); if(m2){ m2.className='lookup-msg error'; m2.style.display='block'; m2.textContent='Não foi possível reconhecer a segregação: ' + (e&&e.message||e); } bSeg.disabled = false; }
+    };
+    const bExt = document.getElementById('nfExtratoSimplesBtn');
+    if(bExt) bExt.onclick = ()=>{ const cid = deptOneSelectedClient(); if(cid) gerarExtratoSimplesPDF(cid); };
+    const bRec = document.getElementById('nfRecalcDasBtn');
+    if(bRec) bRec.onclick = async ()=>{
+      const cid = deptOneSelectedClient(); const cl = cid && state.clients.find(c=>c.id===cid); if(!cl) return;
+      bRec.disabled = true; bRec.textContent = 'Recalculando…';
+      try{ await fiscalSincronizar(nfMesesApuracao(cl).map(c=>({clientId:cid, comp:c}))); }catch(e){ console.error(e); }
+      updateNfResults();
+    };
     const bat = document.querySelector('.nf-ano-todos'); if(bat) bat.onclick = ()=>{ state.nfMeses = []; state.nfSel = []; updateNfResults(); };
     const bm = document.getElementById('nfMesesBtn'); if(bm) bm.onclick = ()=>{ state.nfMesesAberto = !state.nfMesesAberto; updateNfResults(); };
     document.querySelectorAll('.nf-op-chip').forEach(el=>{ el.onclick = ()=>{
