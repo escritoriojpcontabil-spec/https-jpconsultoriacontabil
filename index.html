@@ -494,9 +494,73 @@
       }
       return { total, paginas };
     },
+    // ===== Cópia local (IndexedDB) =====
+    // Guarda no navegador uma cópia dos dados lidos. Na próxima abertura o sistema abre NA HORA com essa cópia
+    // e confere com o servidor em segundo plano; se algo mudou (outro usuário), atualiza a tela sozinho.
+    _uid(){ try{ const u = firebase.auth().currentUser; return u ? u.uid : ''; }catch(e){ return ''; } },
+    _idbAbrir(){
+      return new Promise((res,rej)=>{
+        try{
+          const rq = indexedDB.open('jp_contabil_cache', 1);
+          rq.onupgradeneeded = ()=>{ rq.result.createObjectStore('snap'); };
+          rq.onsuccess = ()=>res(rq.result); rq.onerror = ()=>rej(rq.error);
+        }catch(e){ rej(e); }
+      });
+    },
+    async _idbLer(uid){
+      const db = await this._idbAbrir();
+      return new Promise((res,rej)=>{ const rq = db.transaction('snap','readonly').objectStore('snap').get('d:'+uid); rq.onsuccess = ()=>{ db.close(); res(rq.result||null); }; rq.onerror = ()=>{ db.close(); rej(rq.error); }; });
+    },
+    async _idbGravar(){
+      const uid = this._uid(); if(!uid || !this._cache) return;
+      const db = await this._idbAbrir();
+      const dados = { t: Date.now(), entries: Array.from(this._cache.entries()) };
+      await new Promise((res,rej)=>{ const tx = db.transaction('snap','readwrite'); tx.objectStore('snap').put(dados,'d:'+uid); tx.oncomplete = ()=>{ db.close(); res(); }; tx.onerror = ()=>{ db.close(); rej(tx.error); }; });
+    },
+    async _idbLimpar(){
+      try{ const db = await this._idbAbrir(); await new Promise(res=>{ const tx = db.transaction('snap','readwrite'); tx.objectStore('snap').clear(); tx.oncomplete = ()=>{ db.close(); res(); }; tx.onerror = ()=>{ db.close(); res(); }; }); }catch(e){}
+    },
+    _agendarSnap(){
+      if(this._snapT) clearTimeout(this._snapT);
+      this._snapT = setTimeout(()=>{ this._snapT = null; this._idbGravar().catch(()=>{}); }, 4000);
+    },
+    async _lerTudo(prog){
+      const m = new Map();
+      const r1 = await this._lerFaixa(m, null, this.XML_ID, prog);
+      const r2 = await this._lerFaixa(m, this.XML_ID + '', null, prog);
+      return { m, paginas: r1.paginas + r2.paginas };
+    },
+    // Confere com o servidor em segundo plano. Se os dados mudaram, troca o cache e atualiza a tela.
+    async _conferirFundo(){
+      this._fundoAtivo = true; this._overlay = new Map();
+      try{
+        const { m } = await this._lerTudo(null);
+        this._overlay.forEach((v,k)=>{ if(v===null) m.delete(k); else m.set(k,v); });
+        let mudou = !this._cache || m.size !== this._cache.size;
+        if(!mudou){ for(const [k,v] of m){ if(this._cache.get(k) !== v){ mudou = true; break; } } }
+        this._cache = m; this._cacheT = Date.now();
+        this._idbGravar().catch(()=>{});
+        if(mudou){ try{ recarregarAposConferencia(); }catch(e){ console.error(e); } }
+      }catch(e){
+        console.warn('[cache local] conferência com o servidor falhou — mantendo a cópia local', e);
+      }finally{ this._fundoAtivo = false; this._overlay = null; }
+    },
     async _carregar(){
       if(this._fresco()) return;
       if(this._cacheP) return this._cacheP;
+      if(!this._cache && !this._tentouSnap){
+        this._tentouSnap = true;
+        try{
+          const uid = this._uid();
+          const sn = uid ? await this._idbLer(uid) : null;
+          if(sn && Array.isArray(sn.entries) && sn.entries.length && (Date.now() - sn.t) < 30*86400000){
+            this._cache = new Map(sn.entries); this._cacheT = Date.now(); this.deCopiaLocal = true;
+            bootProgresso(this._cache.size);
+            this._conferirFundo();
+            return;
+          }
+        }catch(e){ console.warn('[cache local] indisponível', e); }
+      }
       this._cacheP = (async ()=>{
         // Os XMLs das notas fiscais (chaves "notasxml:") ficam FORA da leitura inicial — são a parte mais pesada
         // e só são necessários em segundo plano (carregarXmls). Assim o sistema abre bem mais rápido.
@@ -507,6 +571,7 @@
         const r2 = await this._lerFaixa(m, this.XML_ID + '', null, prog);
         paginas = r1.paginas + r2.paginas;
         this._cache = m; this._cacheT = Date.now();
+        this._agendarSnap();
         // Diagnóstico: quanto tempo levou e quem pesa mais (registros e tamanho por tipo de dado).
         try{
           const por = {};
@@ -542,12 +607,12 @@
     },
     async set(key, value){
       await this.db.collection(FIREBASE_COLLECTION).doc(this._docId(key)).set({ key, value });
-      if(this._cache && String(key).indexOf('notasxml:') !== 0) this._cache.set(key, value);
+      if(this._cache && String(key).indexOf('notasxml:') !== 0){ this._cache.set(key, value); if(this._overlay) this._overlay.set(key, value); this._agendarSnap(); }
       return { key, value, shared: true };
     },
     async delete(key){
       await this.db.collection(FIREBASE_COLLECTION).doc(this._docId(key)).delete();
-      if(this._cache) this._cache.delete(key);
+      if(this._cache){ this._cache.delete(key); if(this._overlay) this._overlay.set(key, null); this._agendarSnap(); }
       return { key, deleted: true, shared: true };
     },
     async list(prefix){
@@ -10967,7 +11032,7 @@
   }
 
   // Histórico Contábil ÚNICO: um só catálogo padrão, valendo para todas as empresas (clientId '*').
-  const APP_VERSAO = 'v206 — 30/11/2026';
+  const APP_VERSAO = 'v207 — 30/11/2026';
   const HIST_PADRAO_CLI = '*';
   function historicosPadrao(){ return state.historicos.filter(h=>h.clientId===HIST_PADRAO_CLI).sort((a,b)=>String(a.codigo||'').localeCompare(String(b.codigo||''), undefined, {numeric:true})); }
   let _histMigrando = false;
@@ -15197,8 +15262,28 @@
     await loadUsers(); render();
   }
 
+  // Chamada quando a conferência em segundo plano achou dados diferentes da cópia local (ex.: outro usuário gravou).
+  async function recarregarAposConferencia(){
+    if(!BOOT_OK || !state.user) return;
+    const ae = document.activeElement, digitando = ae && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName);
+    if(state.modal || digitando){
+      if(document.getElementById('jpDadosNovos')) return;
+      const d = document.createElement('div'); d.id = 'jpDadosNovos';
+      d.style.cssText = 'position:fixed;right:16px;bottom:16px;z-index:99999;background:#0f2a4a;color:#fff;padding:10px 14px;border-radius:10px;font-size:13px;box-shadow:0 4px 16px rgba(0,0,0,.3);display:flex;gap:10px;align-items:center;';
+      d.innerHTML = 'Há dados novos gravados por outro usuário. <button type="button" style="background:#fff;color:#0f2a4a;border:0;border-radius:6px;padding:5px 10px;font-weight:700;cursor:pointer;">Atualizar</button>';
+      d.querySelector('button').onclick = async ()=>{ d.remove(); await recarregarAposConferencia2(); };
+      document.body.appendChild(d); return;
+    }
+    await recarregarAposConferencia2();
+  }
+  async function recarregarAposConferencia2(){
+    try{ await loadAll(); await loadCentroControleData(); if(state.user && state.user.role==='admin') await loadUsers(); }catch(e){ console.error(e); }
+    render();
+  }
+
   async function handleLogout(){
     if(USING_FIREBASE){
+      try{ if(FirebaseStore._snapT){ clearTimeout(FirebaseStore._snapT); } await FirebaseStore._idbLimpar(); }catch(e){}
       try{ await firebase.auth().signOut(); }catch(e){}
       location.reload(); // limpa dados da memória
       return;
