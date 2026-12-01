@@ -11032,7 +11032,7 @@
   }
 
   // Histórico Contábil ÚNICO: um só catálogo padrão, valendo para todas as empresas (clientId '*').
-  const APP_VERSAO = 'v208 — 01/12/2026';
+  const APP_VERSAO = 'v209 — 01/12/2026';
   const HIST_PADRAO_CLI = '*';
   function historicosPadrao(){ return state.historicos.filter(h=>h.clientId===HIST_PADRAO_CLI).sort((a,b)=>String(a.codigo||'').localeCompare(String(b.codigo||''), undefined, {numeric:true})); }
   let _histMigrando = false;
@@ -20451,18 +20451,11 @@
     else if(state.contabilRelSubTab==='razao') content = razaoContentHtml();
     else if(state.contabilRelSubTab==='diario') content = diarioContentHtml();
     return `
-      <div class="panel-head"><h3>Balanço, Balancete e DRE</h3>${state.contabilEmpresaAtiva ? `<button type="button" class="btn-detail" id="livroCfgBtn" title="Dados usados nos termos de abertura/encerramento dos livros e nas notas explicativas">📘 Dados dos livros e notas explicativas</button>` : ''}</div>
+      <div class="panel-head"><h3>${({balancete:'Balancete de Verificação',balanco:'Balanço Patrimonial',dre:'DRE',diario:'Livro Diário',razao:'Livro Razão'})[state.contabilRelSubTab]||'Balanço, Balancete e DRE'}</h3>${state.contabilEmpresaAtiva ? `<button type="button" class="btn-detail" id="livroCfgBtn" title="Dados usados nos termos de abertura/encerramento dos livros e nas notas explicativas">📘 Dados dos livros e notas explicativas</button>` : ''}</div>
       <div class="form-hint" style="margin:-4px 0 14px;">Relatórios de apoio contábil calculados automaticamente a partir dos Lançamentos Contábeis desta empresa, conforme a Lei 6.404/76 (estrutura das demonstrações financeiras) e o Código Civil (escrituração — Art. 1.179 a 1.195).</div>
       ${empresaContabilSelectorHtml()}
       ${periodoSeletorHtml()}
       ${lancDiagnosticoHtml()}
-      <div class="dept-tabs" style="margin:14px 0;">
-        <button type="button" class="dept-tab-btn ${state.contabilRelSubTab==='balancete'?'active':''}" data-rel-subtab="balancete">Balancete de Verificação</button>
-        <button type="button" class="dept-tab-btn ${state.contabilRelSubTab==='balanco'?'active':''}" data-rel-subtab="balanco">Balanço Patrimonial</button>
-        <button type="button" class="dept-tab-btn ${state.contabilRelSubTab==='dre'?'active':''}" data-rel-subtab="dre">DRE</button>
-        <button type="button" class="dept-tab-btn ${state.contabilRelSubTab==='razao'?'active':''}" data-rel-subtab="razao">Livro Razão</button>
-        <button type="button" class="dept-tab-btn ${state.contabilRelSubTab==='diario'?'active':''}" data-rel-subtab="diario">Livro Diário</button>
-      </div>
       <div id="relContent">${content}</div>
     `;
   }
@@ -23783,9 +23776,11 @@
           <button type="button" class="dp-tab-btn ${state.contabilTab==='trocar'?'active':''}" data-contabil-tab="trocar">⇄ Trocar conta</button>
           <button type="button" class="dp-tab-btn ${state.contabilTab==='saldos'?'active':''}" data-contabil-tab="saldos">Saldos Iniciais</button>
           <button type="button" class="dp-tab-btn ${state.contabilTab==='ofx'?'active':''}" data-contabil-tab="ofx">Importação OFX</button>
-          <button type="button" class="dp-tab-btn ${state.contabilTab==='relatorios' && state.contabilRelSubTab!=='diario' && state.contabilRelSubTab!=='razao'?'active':''}" data-contabil-tab="relatorios">Balanço, Balancete e DRE</button>
-          <button type="button" class="dp-tab-btn ${state.contabilTab==='relatorios' && state.contabilRelSubTab==='diario'?'active':''}" data-contabil-tab="livro-diario">Livro Diário</button>
-          <button type="button" class="dp-tab-btn ${state.contabilTab==='relatorios' && state.contabilRelSubTab==='razao'?'active':''}" data-contabil-tab="livro-razao">Livro Razão</button>
+          <button type="button" class="dp-tab-btn ${state.contabilTab==='relatorios' && state.contabilRelSubTab==='balancete'?'active':''}" data-contabil-tab="rel-balancete">Balancete de Verificação</button>
+          <button type="button" class="dp-tab-btn ${state.contabilTab==='relatorios' && state.contabilRelSubTab==='balanco'?'active':''}" data-contabil-tab="rel-balanco">Balanço Patrimonial</button>
+          <button type="button" class="dp-tab-btn ${state.contabilTab==='relatorios' && state.contabilRelSubTab==='dre'?'active':''}" data-contabil-tab="rel-dre">DRE</button>
+          <button type="button" class="dp-tab-btn ${state.contabilTab==='relatorios' && state.contabilRelSubTab==='diario'?'active':''}" data-contabil-tab="rel-diario">Livro Diário</button>
+          <button type="button" class="dp-tab-btn ${state.contabilTab==='relatorios' && state.contabilRelSubTab==='razao'?'active':''}" data-contabil-tab="rel-razao">Livro Razão</button>
         </div>
         <div id="contabilTabContent">${tabContent}</div>
       </div>
@@ -28642,11 +28637,8 @@
     root.querySelectorAll('[data-contabil-tab]').forEach(el=>{
       el.onclick = ()=>{
         const t = el.getAttribute('data-contabil-tab');
-        if(t==='livro-diario' || t==='livro-razao'){ state.contabilTab = 'relatorios'; state.contabilRelSubTab = (t==='livro-diario' ? 'diario' : 'razao'); }
-        else {
-          state.contabilTab = t;
-          if(t==='relatorios' && (state.contabilRelSubTab==='diario' || state.contabilRelSubTab==='razao')) state.contabilRelSubTab = 'balancete';
-        }
+        if(t.indexOf('rel-')===0){ state.contabilTab = 'relatorios'; state.contabilRelSubTab = t.slice(4); }
+        else state.contabilTab = t;
         render();
       };
     });
