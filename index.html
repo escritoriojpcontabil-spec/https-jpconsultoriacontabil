@@ -11032,7 +11032,7 @@
   }
 
   // Histórico Contábil ÚNICO: um só catálogo padrão, valendo para todas as empresas (clientId '*').
-  const APP_VERSAO = 'v207 — 30/11/2026';
+  const APP_VERSAO = 'v208 — 01/12/2026';
   const HIST_PADRAO_CLI = '*';
   function historicosPadrao(){ return state.historicos.filter(h=>h.clientId===HIST_PADRAO_CLI).sort((a,b)=>String(a.codigo||'').localeCompare(String(b.codigo||''), undefined, {numeric:true})); }
   let _histMigrando = false;
@@ -23783,7 +23783,9 @@
           <button type="button" class="dp-tab-btn ${state.contabilTab==='trocar'?'active':''}" data-contabil-tab="trocar">⇄ Trocar conta</button>
           <button type="button" class="dp-tab-btn ${state.contabilTab==='saldos'?'active':''}" data-contabil-tab="saldos">Saldos Iniciais</button>
           <button type="button" class="dp-tab-btn ${state.contabilTab==='ofx'?'active':''}" data-contabil-tab="ofx">Importação OFX</button>
-          <button type="button" class="dp-tab-btn ${state.contabilTab==='relatorios'?'active':''}" data-contabil-tab="relatorios">Balanço, Balancete e DRE</button>
+          <button type="button" class="dp-tab-btn ${state.contabilTab==='relatorios' && state.contabilRelSubTab!=='diario' && state.contabilRelSubTab!=='razao'?'active':''}" data-contabil-tab="relatorios">Balanço, Balancete e DRE</button>
+          <button type="button" class="dp-tab-btn ${state.contabilTab==='relatorios' && state.contabilRelSubTab==='diario'?'active':''}" data-contabil-tab="livro-diario">Livro Diário</button>
+          <button type="button" class="dp-tab-btn ${state.contabilTab==='relatorios' && state.contabilRelSubTab==='razao'?'active':''}" data-contabil-tab="livro-razao">Livro Razão</button>
         </div>
         <div id="contabilTabContent">${tabContent}</div>
       </div>
@@ -28638,7 +28640,15 @@
 
     // ===== Departamento Contábil: Plano de Contas, Histórico, Lançamentos, OFX =====
     root.querySelectorAll('[data-contabil-tab]').forEach(el=>{
-      el.onclick = ()=>{ state.contabilTab = el.getAttribute('data-contabil-tab'); render(); };
+      el.onclick = ()=>{
+        const t = el.getAttribute('data-contabil-tab');
+        if(t==='livro-diario' || t==='livro-razao'){ state.contabilTab = 'relatorios'; state.contabilRelSubTab = (t==='livro-diario' ? 'diario' : 'razao'); }
+        else {
+          state.contabilTab = t;
+          if(t==='relatorios' && (state.contabilRelSubTab==='diario' || state.contabilRelSubTab==='razao')) state.contabilRelSubTab = 'balancete';
+        }
+        render();
+      };
     });
     root.querySelectorAll('[data-rel-subtab]').forEach(el=>{
       el.onclick = ()=>{ state.contabilRelSubTab = el.getAttribute('data-rel-subtab'); render(); };
